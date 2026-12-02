@@ -1,0 +1,6 @@
+build/
+*.xcodeproj/
+ApoloArcade/Info.plist
+Payload/
+*.ipa
+build.log

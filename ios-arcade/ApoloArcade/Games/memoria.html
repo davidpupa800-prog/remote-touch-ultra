@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Memoria Cósmica</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b1026; color: #fff; font-family: -apple-system, system-ui, sans-serif; overflow: hidden; -webkit-user-select: none; user-select: none; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom)); box-sizing: border-box; }
+  #hud { display: flex; gap: 22px; font-weight: 700; font-size: 16px; margin-bottom: 16px; }
+  #hud b { color: #ffd84d; }
+  #board { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; width: min(92vw, 62vh, 440px); }
+  .card { aspect-ratio: 1; perspective: 600px; cursor: pointer; }
+  .in { position: relative; width: 100%; height: 100%; transition: transform .35s; transform-style: preserve-3d; }
+  .card.up .in, .card.done .in { transform: rotateY(180deg); }
+  .face { position: absolute; inset: 0; border-radius: 14px; display: grid; place-items: center; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+  .back { background: linear-gradient(135deg, #5b3df5, #2fd2ff); box-shadow: 0 6px 16px rgba(0,0,0,.35); }
+  .back::after { content: "✦"; font-size: 26px; opacity: .55; }
+  .front { background: #fff; transform: rotateY(180deg); font-size: min(9vw, 40px); }
+  .card.done .front { background: #e8fff3; box-shadow: 0 0 0 3px #39ff9f inset; }
+  #panel { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; background: rgba(11, 16, 38, .82); }
+  #panel h1 { margin: 0; font-size: 34px; color: #ffd84d; text-shadow: 0 0 18px #ffb02e; }
+  #panel p { margin: 0; opacity: .85; max-width: 280px; line-height: 1.4; }
+  #panel button { margin-top: 12px; font: inherit; font-weight: 800; font-size: 18px; color: #0b1026; background: #ffd84d; border: 0; border-radius: 999px; padding: 14px 34px; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div id="hud"><span>Movimientos: <b id="moves">0</b></span><span>Tiempo: <b id="time">0s</b></span></div>
+<div id="board"></div>
+<div id="panel">
+  <h1 id="title">Memoria Cósmica</h1>
+  <p id="msg">Voltea dos cartas a la vez y encuentra todas las parejas con los menos movimientos posibles.</p>
+  <button id="play">Jugar</button>
+</div>
+<script>
+(function () {
+  var ICONS = ["🚀", "🪐", "🌙", "⭐", "☄️", "👽", "🛸", "🌍"];
+  var board = document.getElementById("board"), open = [], moves = 0, found = 0, t0 = 0, clock = null, lock = false;
+  function shuffle(a) { for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var x = a[i]; a[i] = a[j]; a[j] = x; } return a; }
+  function start() {
+    open = []; moves = 0; found = 0; lock = false;
+    document.getElementById("moves").textContent = 0; document.getElementById("time").textContent = "0s";
+    board.innerHTML = shuffle(ICONS.concat(ICONS)).map(function (ic) {
+      return '<div class="card" data-ic="' + ic + '"><div class="in"><div class="face back"></div><div class="face front">' + ic + '</div></div></div>';
+    }).join("");
+    t0 = Date.now(); clearInterval(clock);
+    clock = setInterval(function () { document.getElementById("time").textContent = Math.floor((Date.now() - t0) / 1000) + "s"; }, 500);
+    document.getElementById("panel").classList.add("hidden");
+  }
+  board.addEventListener("click", function (e) {
+    var c = e.target.closest(".card");
+    if (!c || lock || c.classList.contains("up") || c.classList.contains("done")) return;
+    c.classList.add("up"); open.push(c);
+    if (open.length < 2) return;
+    moves++; document.getElementById("moves").textContent = moves;
+    var a = open[0], b = open[1]; open = [];
+    if (a.getAttribute("data-ic") === b.getAttribute("data-ic")) {
+      a.classList.add("done"); b.classList.add("done"); found++;
+      if (navigator.vibrate) navigator.vibrate(20);
+      if (found === ICONS.length) setTimeout(win, 450);
+    } else {
+      lock = true;
+      setTimeout(function () { a.classList.remove("up"); b.classList.remove("up"); lock = false; }, 750);
+    }
+  });
+  function win() {
+    clearInterval(clock);
+    var secs = Math.floor((Date.now() - t0) / 1000), best = 0;
+    try { best = +localStorage.getItem("memoria-record") || 0; } catch (e) {}
+    var isBest = !best || moves < best;
+    if (isBest) { best = moves; try { localStorage.setItem("memoria-record", best); } catch (e) {} }
+    document.getElementById("title").textContent = isBest ? "¡Nuevo récord!" : "¡Lo lograste!";
+    document.getElementById("msg").textContent = moves + " movimientos en " + secs + " segundos. Mejor marca: " + best + " movimientos.";
+    document.getElementById("play").textContent = "Otra vez";
+    document.getElementById("panel").classList.remove("hidden");
+  }
+  document.getElementById("play").addEventListener("click", start);
+})();
+</script>
+</body>
+</html>

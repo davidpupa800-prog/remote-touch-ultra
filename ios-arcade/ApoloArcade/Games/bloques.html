@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Rompe Bloques</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0a0716; color: #fff; font-family: -apple-system, system-ui, sans-serif; overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  #hud { position: fixed; top: max(14px, env(safe-area-inset-top)); left: 0; right: 0; display: flex; justify-content: center; gap: 20px; font-weight: 700; font-size: 16px; pointer-events: none; }
+  #hud b { color: #ffb02e; }
+  #panel { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; background: rgba(10, 7, 22, .78); }
+  #panel h1 { margin: 0; font-size: 34px; color: #ffb02e; text-shadow: 0 0 18px #ff7a18; }
+  #panel p { margin: 0; opacity: .85; max-width: 280px; line-height: 1.4; }
+  #panel button { margin-top: 12px; font: inherit; font-weight: 800; font-size: 18px; color: #0a0716; background: #ffb02e; border: 0; border-radius: 999px; padding: 14px 34px; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud"><span>Puntos: <b id="score">0</b></span><span>Vidas: <b id="lives">3</b></span><span>Nivel: <b id="level">1</b></span></div>
+<div id="panel">
+  <h1 id="title">Rompe Bloques</h1>
+  <p id="msg">Mueve el dedo para llevar la barra. Rompe todos los bloques sin dejar caer la bola.</p>
+  <button id="play">Jugar</button>
+</div>
+<script>
+(function () {
+  var canvas = document.getElementById("c"), ctx = canvas.getContext("2d");
+  var W, H, paddle, ball, bricks, score, lives, level, running = false, raf = 0, last = 0;
+  var COLORS = ["#ff3d6e", "#ff7a18", "#ffb02e", "#39ff9f", "#2fd2ff", "#8a5cff"];
+
+  function fit() {
+    var dpr = window.devicePixelRatio || 1;
+    W = window.innerWidth; H = window.innerHeight;
+    canvas.width = W * dpr; canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (paddle) { paddle.y = H - 70; paddle.x = Math.min(paddle.x, W - paddle.w); }
+    if (bricks) layoutBricks(false);
+    draw();
+  }
+  function layoutBricks(fresh) {
+    var cols = 7, rows = Math.min(3 + level, 8), gap = 6, top = 70;
+    var bw = (Math.min(W, 520) - gap * (cols + 1)) / cols, left = (W - Math.min(W, 520)) / 2;
+    if (fresh) {
+      bricks = [];
+      for (var r = 0; r < rows; r++) for (var c = 0; c < cols; c++)
+        bricks.push({ r: r, c: c, hp: level > 2 && r < 2 ? 2 : 1, alive: true });
+    }
+    bricks.forEach(function (b) {
+      b.w = bw; b.h = 20; b.x = left + gap + b.c * (bw + gap); b.y = top + b.r * (20 + gap);
+    });
+  }
+  function resetBall() {
+    ball = { x: paddle.x + paddle.w / 2, y: paddle.y - 12, r: 8, vx: 0, vy: 0, stuck: true };
+  }
+  function launch() {
+    if (!ball.stuck) return;
+    var sp = 330 + level * 30;
+    ball.vx = sp * (Math.random() < .5 ? -.6 : .6); ball.vy = -sp * .8; ball.stuck = false;
+  }
+  function start() {
+    score = 0; lives = 3; level = 1;
+    paddle = { w: Math.min(120, W * .28), h: 14, x: W / 2 - 60, y: H - 70 };
+    layoutBricks(true); resetBall(); hud();
+    document.getElementById("panel").classList.add("hidden");
+    running = true; last = performance.now(); cancelAnimationFrame(raf); raf = requestAnimationFrame(tick);
+  }
+  function hud() {
+    document.getElementById("score").textContent = score;
+    document.getElementById("lives").textContent = lives;
+    document.getElementById("level").textContent = level;
+  }
+  function tick(t) {
+    var dt = Math.min(0.033, (t - last) / 1000); last = t;
+    update(dt); draw();
+    if (running) raf = requestAnimationFrame(tick);
+  }
+  function update(dt) {
+    if (ball.stuck) { ball.x = paddle.x + paddle.w / 2; ball.y = paddle.y - ball.r - 2; return; }
+    ball.x += ball.vx * dt; ball.y += ball.vy * dt;
+    if (ball.x < ball.r) { ball.x = ball.r; ball.vx = Math.abs(ball.vx); }
+    if (ball.x > W - ball.r) { ball.x = W - ball.r; ball.vx = -Math.abs(ball.vx); }
+    if (ball.y < 50 + ball.r) { ball.y = 50 + ball.r; ball.vy = Math.abs(ball.vy); }
+    if (ball.vy > 0 && ball.y + ball.r >= paddle.y && ball.y - ball.r <= paddle.y + paddle.h &&
+        ball.x >= paddle.x - ball.r && ball.x <= paddle.x + paddle.w + ball.r) {
+      var hit = (ball.x - (paddle.x + paddle.w / 2)) / (paddle.w / 2);
+      var sp = Math.min(720, Math.hypot(ball.vx, ball.vy) * 1.01);
+      var ang = hit * 1.05;
+      ball.vx = sp * Math.sin(ang); ball.vy = -Math.abs(sp * Math.cos(ang));
+      ball.y = paddle.y - ball.r;
+    }
+    for (var i = 0; i < bricks.length; i++) {
+      var b = bricks[i]; if (!b.alive) continue;
+      if (ball.x + ball.r > b.x && ball.x - ball.r < b.x + b.w && ball.y + ball.r > b.y && ball.y - ball.r < b.y + b.h) {
+        var ox = Math.min(ball.x + ball.r - b.x, b.x + b.w - (ball.x - ball.r));
+        var oy = Math.min(ball.y + ball.r - b.y, b.y + b.h - (ball.y - ball.r));
+        if (ox < oy) ball.vx = -ball.vx; else ball.vy = -ball.vy;
+        b.hp--; if (b.hp <= 0) { b.alive = false; score += 10; } else { score += 5; }
+        if (navigator.vibrate) navigator.vibrate(8);
+        hud(); break;
+      }
+    }
+    if (!bricks.some(function (b) { return b.alive; })) {
+      level++; layoutBricks(true); resetBall(); hud(); return;
+    }
+    if (ball.y - ball.r > H) {
+      lives--; hud();
+      if (lives <= 0) return over();
+      resetBall();
+    }
+  }
+  function over() {
+    running = false;
+    var best = 0; try { best = +localStorage.getItem("bloques-record") || 0; } catch (e) {}
+    if (score > best) { best = score; try { localStorage.setItem("bloques-record", best); } catch (e) {} }
+    document.getElementById("title").textContent = "¡Fin del juego!";
+    document.getElementById("msg").textContent = "Hiciste " + score + " puntos (nivel " + level + "). Récord: " + best + ".";
+    document.getElementById("play").textContent = "Otra vez";
+    document.getElementById("panel").classList.remove("hidden");
+  }
+  function draw() {
+    ctx.fillStyle = "#0a0716"; ctx.fillRect(0, 0, W, H);
+    if (!bricks) return;
+    bricks.forEach(function (b) {
+      if (!b.alive) return;
+      ctx.fillStyle = COLORS[b.r % COLORS.length]; ctx.globalAlpha = b.hp > 1 ? 1 : .85;
+      ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(b.x, b.y, b.w, b.h, 5); else ctx.rect(b.x, b.y, b.w, b.h); ctx.fill();
+      if (b.hp > 1) { ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.stroke(); }
+    });
+    ctx.globalAlpha = 1;
+    ctx.shadowBlur = 16; ctx.shadowColor = "#2fd2ff"; ctx.fillStyle = "#2fd2ff";
+    ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(paddle.x, paddle.y, paddle.w, paddle.h, 7); else ctx.rect(paddle.x, paddle.y, paddle.w, paddle.h); ctx.fill();
+    ctx.shadowColor = "#fff"; ctx.fillStyle = "#fff";
+    ctx.beginPath(); ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI * 2); ctx.fill();
+    ctx.shadowBlur = 0;
+    if (running && ball.stuck) {
+      ctx.fillStyle = "rgba(255,255,255,.7)"; ctx.font = "600 15px -apple-system, system-ui, sans-serif"; ctx.textAlign = "center";
+      ctx.fillText("Toca para lanzar", W / 2, paddle.y - 40);
+    }
+  }
+  function move(x) { if (paddle) paddle.x = Math.max(0, Math.min(W - paddle.w, x - paddle.w / 2)); }
+  window.addEventListener("touchstart", function (e) { if (!running) return; move(e.touches[0].clientX); launch(); }, { passive: true });
+  window.addEventListener("touchmove", function (e) { if (running) move(e.touches[0].clientX); }, { passive: true });
+  window.addEventListener("mousemove", function (e) { if (running) move(e.clientX); });
+  window.addEventListener("mousedown", function () { if (running) launch(); });
+  document.getElementById("play").addEventListener("click", function (e) { e.stopPropagation(); start(); });
+  window.addEventListener("resize", fit);
+  fit();
+})();
+</script>
+</body>
+</html>

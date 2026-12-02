@@ -1,0 +1,81 @@
+name: Apolo Arcade (.ipa)
+
+on:
+  push:
+    paths:
+      - "ios-arcade/**"
+      - ".github/workflows/ios-arcade.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ios-arcade-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ios-arcade
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar XcodeGen
+        run: brew install xcodegen
+
+      - name: Generar proyecto de Xcode
+        run: xcodegen generate
+
+      - name: Compilar (sin firma)
+        run: |
+          status=0
+          xcodebuild \
+            -project ApoloArcade.xcodeproj \
+            -scheme ApoloArcade \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build > build.log 2>&1 || status=$?
+          grep -E "error:|BUILD (SUCCEEDED|FAILED)" build.log || true
+          exit $status
+
+      - name: Empaquetar .ipa
+        run: |
+          APP=build/Build/Products/Release-iphoneos/ApoloArcade.app
+          test -d "$APP"
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry ApoloArcade.ipa Payload
+          ls -lh ApoloArcade.ipa
+
+      - name: Guardar registro de compilación
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: ios-arcade/build.log
+          if-no-files-found: ignore
+
+      - name: Subir .ipa como artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: ApoloArcade-ipa
+          path: ios-arcade/ApoloArcade.ipa
+
+      - name: Publicar en Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG=apolo-arcade-latest
+          gh release delete "$TAG" --yes --cleanup-tag || true
+          gh release create "$TAG" ApoloArcade.ipa \
+            --target "$GITHUB_SHA" \
+            --prerelease \
+            --title "Apolo Arcade (última versión)" \
+            --notes "IPA sin firmar de Apolo Arcade. Fírmalo e instálalo con Sideloadly, AltStore, Esign o TrollStore. Compilado desde ${GITHUB_SHA::7}."

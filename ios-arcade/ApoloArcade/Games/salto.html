@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Salto Apolo</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #120a2a; color: #fff; font-family: -apple-system, system-ui, sans-serif; overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  #hud { position: fixed; top: max(14px, env(safe-area-inset-top)); left: 0; right: 0; display: flex; justify-content: center; gap: 22px; font-weight: 700; font-size: 16px; pointer-events: none; }
+  #hud b { color: #7cf3ff; }
+  #panel { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; background: rgba(18, 10, 42, .78); }
+  #panel h1 { margin: 0; font-size: 34px; color: #7cf3ff; text-shadow: 0 0 18px #2fd2ff; }
+  #panel p { margin: 0; opacity: .85; max-width: 280px; line-height: 1.4; }
+  #panel button { margin-top: 12px; font: inherit; font-weight: 800; font-size: 18px; color: #120a2a; background: #7cf3ff; border: 0; border-radius: 999px; padding: 14px 34px; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud"><span>Distancia: <b id="score">0</b></span><span>Récord: <b id="best">0</b></span></div>
+<div id="panel">
+  <h1 id="title">Salto Apolo</h1>
+  <p id="msg">Toca la pantalla para saltar. Tócala otra vez en el aire para un doble salto.</p>
+  <button id="play">Jugar</button>
+</div>
+<script>
+(function () {
+  var canvas = document.getElementById("c"), ctx = canvas.getContext("2d");
+  var W, H, ground, hero, obstacles, stars, speed, dist, running = false, raf = 0, last = 0, spawnIn = 0, best = 0;
+  try { best = +localStorage.getItem("salto-record") || 0; } catch (e) {}
+  document.getElementById("best").textContent = best;
+
+  function fit() {
+    var dpr = window.devicePixelRatio || 1;
+    W = window.innerWidth; H = window.innerHeight;
+    canvas.width = W * dpr; canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ground = H * 0.75;
+    if (hero && hero.onGround) hero.y = ground - hero.s;
+    stars = [];
+    for (var i = 0; i < 60; i++) stars.push({ x: Math.random() * W, y: Math.random() * ground, r: Math.random() * 1.6 + .3 });
+    draw();
+  }
+  function start() {
+    hero = { x: W * 0.18, y: ground - 34, s: 34, vy: 0, jumps: 0, onGround: true, rot: 0 };
+    obstacles = []; speed = 300; dist = 0; spawnIn = 1.1;
+    document.getElementById("panel").classList.add("hidden");
+    running = true; last = performance.now(); cancelAnimationFrame(raf); raf = requestAnimationFrame(tick);
+  }
+  function jump() {
+    if (!running) return;
+    if (hero.jumps < 2) { hero.vy = hero.jumps === 0 ? -640 : -560; hero.jumps++; hero.onGround = false; }
+  }
+  function tick(t) {
+    var dt = Math.min(0.033, (t - last) / 1000); last = t;
+    update(dt); draw();
+    if (running) raf = requestAnimationFrame(tick);
+  }
+  function update(dt) {
+    speed += dt * 9; dist += speed * dt / 10;
+    document.getElementById("score").textContent = Math.floor(dist);
+    hero.vy += 1800 * dt; hero.y += hero.vy * dt;
+    if (!hero.onGround) hero.rot += dt * 7;
+    if (hero.y >= ground - hero.s) { hero.y = ground - hero.s; hero.vy = 0; hero.jumps = 0; hero.onGround = true; hero.rot = 0; }
+    spawnIn -= dt;
+    if (spawnIn <= 0) {
+      var tall = Math.random() < 0.35, flying = !tall && Math.random() < 0.25;
+      var h = tall ? 58 : 34, w = tall ? 26 : 30 + Math.random() * 30;
+      obstacles.push({ x: W + 20, w: w, h: h, y: flying ? ground - h - 70 : ground - h, flying: flying });
+      spawnIn = Math.max(0.55, 1.5 - speed / 900) + Math.random() * 0.7;
+    }
+    obstacles.forEach(function (o) { o.x -= speed * dt; });
+    obstacles = obstacles.filter(function (o) { return o.x + o.w > -10; });
+    var p = 5;
+    for (var i = 0; i < obstacles.length; i++) {
+      var o = obstacles[i];
+      if (hero.x + hero.s - p > o.x && hero.x + p < o.x + o.w && hero.y + hero.s - p > o.y && hero.y + p < o.y + o.h) return over();
+    }
+  }
+  function over() {
+    running = false;
+    var d = Math.floor(dist);
+    if (d > best) { best = d; try { localStorage.setItem("salto-record", best); } catch (e) {} }
+    document.getElementById("best").textContent = best;
+    if (navigator.vibrate) navigator.vibrate(60);
+    document.getElementById("title").textContent = "¡Chocaste!";
+    document.getElementById("msg").textContent = "Recorriste " + d + " metros. Récord: " + best + ".";
+    document.getElementById("play").textContent = "Otra vez";
+    document.getElementById("panel").classList.remove("hidden");
+  }
+  function draw() {
+    var g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, "#120a2a"); g.addColorStop(1, "#3a1460");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = "rgba(255,255,255,.7)";
+    stars.forEach(function (s) {
+      if (running) { s.x -= s.r * 0.4; if (s.x < 0) s.x = W; }
+      ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2); ctx.fill();
+    });
+    ctx.fillStyle = "#1c0f3d"; ctx.fillRect(0, ground, W, H - ground);
+    ctx.strokeStyle = "#7cf3ff"; ctx.lineWidth = 2; ctx.shadowBlur = 12; ctx.shadowColor = "#7cf3ff";
+    ctx.beginPath(); ctx.moveTo(0, ground); ctx.lineTo(W, ground); ctx.stroke();
+    if (obstacles) {
+      ctx.shadowColor = "#ff3d6e"; ctx.fillStyle = "#ff3d6e";
+      obstacles.forEach(function (o) { ctx.fillRect(o.x, o.y, o.w, o.h); });
+    }
+    if (hero) {
+      ctx.save(); ctx.translate(hero.x + hero.s / 2, hero.y + hero.s / 2); ctx.rotate(hero.rot);
+      ctx.shadowColor = "#7cf3ff"; ctx.fillStyle = "#7cf3ff"; ctx.fillRect(-hero.s / 2, -hero.s / 2, hero.s, hero.s);
+      ctx.fillStyle = "#120a2a"; ctx.fillRect(2, -8, 7, 7);
+      ctx.restore();
+    }
+    ctx.shadowBlur = 0;
+  }
+  window.addEventListener("touchstart", function () { jump(); }, { passive: true });
+  window.addEventListener("mousedown", function () { jump(); });
+  window.addEventListener("keydown", function (e) { if (e.key === " " || e.key === "ArrowUp") { e.preventDefault(); jump(); } });
+  document.getElementById("play").addEventListener("touchstart", function (e) { e.stopPropagation(); }, { passive: true });
+  document.getElementById("play").addEventListener("mousedown", function (e) { e.stopPropagation(); });
+  document.getElementById("play").addEventListener("click", function (e) { e.stopPropagation(); start(); });
+  window.addEventListener("resize", fit);
+  fit();
+})();
+</script>
+</body>
+</html>
